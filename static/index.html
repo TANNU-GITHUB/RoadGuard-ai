@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RoadGuard-AI Dashboard</title>
+<link rel="stylesheet" href="/static/dashboard.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🛡</span>
+      <div>
+        <h1>RoadGuard AI</h1>
+        <p>Intelligent Video Analytics &amp; Traffic Incident Detection</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <span id="health-pill" class="pill pill-warn">Checking…</span>
+      <span id="fps-pill" class="pill">FPS: —</span>
+      <span id="alert-pill" class="pill">Alerts: 0</span>
+    </div>
+  </header>
+
+    <nav class="tabs">
+    <button class="tab active" data-tab="monitor">Live Monitor</button>
+    <button class="tab" data-tab="events">Events</button>
+    <button class="tab" data-tab="analytics">Analytics</button>
+    <button class="tab" data-tab="calibrate">Zone Calibration</button>
+    <button class="tab" data-tab="settings">Settings</button>
+    <button class="tab" data-tab="metrics">Metrics &amp; Health</button>
+  </nav>
+
+  <main>
+    <!-- Live Monitor -->
+    <section id="tab-monitor" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Live Annotated Stream</h2>
+            <button id="btn-restart-stream" class="btn btn-ghost">Restart Stream</button>
+          </div>
+          <div class="video-wrap">
+            <img id="live-feed" src="/video_feed" alt="Live video feed" />
+          </div>
+          <p class="hint">Red polygon = restricted zone · Orange line = counting line · Demo video loops automatically</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Recent Alerts</h2>
+            <button id="btn-clear-alerts" class="btn btn-ghost">Clear</button>
+          </div>
+          <div id="alerts-list" class="alerts-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Events -->
+    <section id="tab-events" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Event Review</h2>
+          <div class="btn-row">
+            <select id="filter-type">
+              <option value="">All types</option>
+              <option>INTRUSION</option>
+              <option>LINE_CROSSING</option>
+              <option>WRONG_WAY</option>
+              <option>STATIONARY_VEHICLE</option>
+              <option>STOP_LINE_VIOLATION</option>
+            </select>
+            <select id="filter-review">
+              <option value="">All review statuses</option>
+              <option>UNREVIEWED</option>
+              <option>CONFIRMED</option>
+              <option>REJECTED</option>
+              <option>REVIEW_REQUIRED</option>
+            </select>
+            <input id="filter-camera" type="text" placeholder="Camera ID" />
+            <input id="filter-conf" type="number" min="0" max="1" step="0.05" placeholder="Min confidence" />
+            <input id="filter-since" type="datetime-local" />
+            <input id="filter-until" type="datetime-local" />
+            <button id="btn-apply-filters" class="btn btn-primary">Apply filters</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div id="events-table" class="events-table"></div>
+          <div id="event-detail" class="event-detail">
+            <p class="hint">Select an event to view evidence, confidence breakdown, plate, trajectory, and review status.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Analytics -->
+    <section id="tab-analytics" class="panel">
+      <div class="metrics-grid">
+        <div class="metric-card"><span class="metric-label">Total Events</span><span id="a-total" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Vehicles</span><span id="a-vehicles" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">ANPR Observations</span><span id="a-anpr" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Avg Confidence</span><span id="a-conf" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">FPS</span><span id="a-fps" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Latency (ms)</span><span id="a-lat" class="metric-value">—</span></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Events by Type</h2>
+          <pre id="a-by-type" class="code-block">—</pre>
+        </div>
+        <div class="card">
+          <h2>Timeline</h2>
+          <div id="a-timeline" class="alerts-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone Calibration -->
+    <section id="tab-calibrate" class="panel">
+      <div class="card">
+        <div class="card-head">
+          <h2>Calibrate Restricted Zone &amp; Counting Line</h2>
+          <div class="btn-row">
+            <button id="btn-mode-zone" class="btn btn-primary">Draw Zone (click 4+ points)</button>
+            <button id="btn-mode-line" class="btn">Draw Line (click 2 points)</button>
+            <button id="btn-mode-stop" class="btn">Draw Stop Line (click 2 points)</button>
+            <button id="btn-undo-point" class="btn btn-ghost">Undo Last Point</button>
+            <button id="btn-save-calibration" class="btn btn-success">Save &amp; Apply</button>
+          </div>
+        </div>
+        <p class="hint">Click on the reference frame below. Zone points define the no-entry polygon; line points define the virtual counting line.</p>
+        <div class="canvas-wrap">
+          <canvas id="calibration-canvas"></canvas>
+        </div>
+        <pre id="calibration-json" class="code-block"></pre>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Video Source</h2>
+          <label class="field">
+            <span>Source path or URL</span>
+            <input id="input-video-source" type="text" placeholder="8698-213454544.mp4 or 0 for webcam" />
+          </label>
+          <div class="btn-row">
+            <button id="btn-use-demo" class="btn">Use Demo Video</button>
+            <button id="btn-use-webcam" class="btn">Use Webcam (0)</button>
+            <button id="btn-apply-source" class="btn btn-primary">Apply Source</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Detection Settings</h2>
+          <label class="field">
+            <span>Confidence threshold: <strong id="conf-value">0.40</strong></span>
+            <input id="input-confidence" type="range" min="0.1" max="0.9" step="0.05" value="0.4" />
+          </label>
+          <button id="btn-apply-confidence" class="btn btn-primary">Apply Threshold</button>
+          <label class="field" style="margin-top:16px">
+            <span>Traffic signal (stop-line violations only when RED)</span>
+            <select id="input-signal">
+              <option>UNKNOWN</option>
+              <option>RED</option>
+              <option>GREEN</option>
+              <option>AMBER</option>
+            </select>
+          </label>
+          <button id="btn-apply-signal" class="btn">Apply Signal</button>
+        </div>
+      </div>
+      <div class="card tasks-card">
+        <h2>Quick Tasks (from README)</h2>
+        <ul class="task-list">
+          <li><span class="task-done">✓</span> Temporal event engine + suppression</li>
+          <li><span class="task-done">✓</span> Intrusion, line-crossing, wrong-way, stationary, stop-line</li>
+          <li><span class="task-done">✓</span> ANPR pipeline (replaceable OCR)</li>
+          <li><span class="task-done">✓</span> SQLite events, review workflow, evidence</li>
+          <li><span class="task-done">✓</span> Camera-aware health + analytics APIs</li>
+          <li><span class="task-done">✓</span> Evaluation / ONNX benchmark scripts</li>
+        </ul>
+        <p class="hint">Run locally: <code>uvicorn app.main:app --reload --port 8000</code> · Tests: <code>pytest tests/ -v</code></p>
+      </div>
+    </section>
+
+    <!-- Metrics -->
+    <section id="tab-metrics" class="panel">
+      <div class="metrics-grid">
+        <div class="metric-card"><span class="metric-label">FPS</span><span id="m-fps" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Total Frames</span><span id="m-frames" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Intrusion Alerts</span><span id="m-intrusion" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Line Crossings</span><span id="m-crossing" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Uptime (s)</span><span id="m-uptime" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Model</span><span id="m-model" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Latency ms</span><span id="m-latency" class="metric-value">—</span></div>
+        <div class="metric-card"><span class="metric-label">Camera Health</span><span id="m-cam-health" class="metric-value">—</span></div>
+      </div>
+      <div class="card">
+        <h2>Health Check</h2>
+        <pre id="health-json" class="code-block">Loading…</pre>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <h2>Camera Health</h2>
+        <pre id="camera-health-json" class="code-block">Loading…</pre>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/dashboard.js"></script>
+</body>
+</html>

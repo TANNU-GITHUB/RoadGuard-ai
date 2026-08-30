@@ -1,0 +1,14 @@
+services:
+  roadguard-ai:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      VIDEO_SOURCE: "8698-213454544.mp4"
+      DATABASE_PATH: /app/data/roadguard.db
+      EVIDENCE_DIR: /app/evidence
+      CAMERA_ID: CAM01
+      OCR_ENGINE: paddleocr
+    volumes:
+      - ./data:/app/data
+      - ./evidence:/app/evidence

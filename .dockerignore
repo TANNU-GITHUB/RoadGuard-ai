@@ -1,0 +1,13 @@
+venv
+.git
+.pytest_cache
+__pycache__
+*.pyc
+.env
+roadguard.db
+*.db
+evidence
+alerts.jsonl
+runtime_config.json
+.vscode
+agent-transcripts

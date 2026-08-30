@@ -1,0 +1,16 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+alerts.jsonl
+runtime_config.json
+yolov8n.pt
+yolov8n.onnx
+*.egg-info/
+.env
+roadguard.db
+*.db
+*.mp4
+evidence/
+static/sample_frame.jpg
+scripts/benchmark_results.json
