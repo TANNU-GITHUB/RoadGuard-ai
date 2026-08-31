@@ -7,10 +7,11 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
+import shutil
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, UploadFile, File
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -124,15 +125,41 @@ def process_frame(frame: np.ndarray, camera_id: str | None = None) -> np.ndarray
 
 
 def _open_capture():
+    """Try to open the video source. Returns the capture or None on failure."""
     source = config.VIDEO_SOURCE
     if isinstance(source, str) and source.isdigit():
         source = int(source)
     cap = cv2.VideoCapture(source)
     if not cap.isOpened():
         health_monitors.setdefault(config.CAMERA_ID, CameraHealthMonitor(config.CAMERA_ID)).mark_source_unavailable()
-        raise RuntimeError(f"Could not open video source: {config.VIDEO_SOURCE}")
+        cap.release()
+        return None
     health_monitors.setdefault(config.CAMERA_ID, CameraHealthMonitor(config.CAMERA_ID)).mark_opened()
     return cap
+
+
+def _make_placeholder_frame(width: int = 960, height: int = 540) -> np.ndarray:
+    """Generate a dark placeholder frame with instructions."""
+    frame = np.zeros((height, width, 3), dtype=np.uint8)
+    # Dark gradient background
+    for y in range(height):
+        shade = int(20 + 15 * (y / height))
+        frame[y, :] = (shade, shade + 5, shade + 2)
+
+    # Title
+    cv2.putText(frame, "RoadGuard AI", (width // 2 - 200, height // 2 - 80),
+                cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 200, 100), 3)
+    # Instructions
+    cv2.putText(frame, "No video source available", (width // 2 - 220, height // 2 - 20),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.9, (180, 180, 180), 2)
+    cv2.putText(frame, "Go to Settings tab -> Upload a video file", (width // 2 - 280, height // 2 + 30),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (100, 180, 255), 2)
+    cv2.putText(frame, "The stream will start automatically", (width // 2 - 250, height // 2 + 70),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (120, 120, 120), 1)
+    # Pulsing dot to show the stream is alive
+    dot_brightness = int(128 + 127 * (time.time() % 2 > 1))
+    cv2.circle(frame, (width // 2 - 240, height // 2 - 85), 8, (0, dot_brightness, 0), -1)
+    return frame
 
 
 def gen_frames():
@@ -142,14 +169,37 @@ def gen_frames():
         cap = _open_capture()
         last_read = time.time()
         while True:
-            if not _analysis_enabled.is_set():
-                time.sleep(0.2)
-                continue
+            # Handle stream restart requests
             if _restart_stream.is_set():
                 _restart_stream.clear()
                 pipeline.reset()
-                cap.release()
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                try:
+                    cap = _open_capture()
+                except Exception:
+                    cap = None
+
+            if not _analysis_enabled.is_set():
+                time.sleep(0.2)
+                continue
+
+            # If no capture is available, show placeholder and retry
+            if cap is None or not cap.isOpened():
+                if cap is not None:
+                    cap.release()
+                    cap = None
+                placeholder = _make_placeholder_frame()
+                ok, buffer = cv2.imencode(".jpg", placeholder, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                if ok:
+                    yield (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n\r\n" + buffer.tobytes() + b"\r\n"
+                    )
+                time.sleep(2)  # Retry opening every 2 seconds
                 cap = _open_capture()
+                continue
 
             ok, frame = cap.read()
             now = time.time()
@@ -165,8 +215,14 @@ def gen_frames():
                 continue
             last_read = now
 
-            with _stream_lock:
-                annotated = process_frame(frame, camera_id=config.CAMERA_ID)
+            try:
+                with _stream_lock:
+                    annotated = process_frame(frame, camera_id=config.CAMERA_ID)
+            except Exception as exc:
+                # If detection fails (e.g., model loading), still show the raw frame
+                annotated = frame.copy()
+                cv2.putText(annotated, f"Detection error: {exc}", (20, 40),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
 
             ok, buffer = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
             if not ok:
@@ -302,6 +358,13 @@ def sample_frame():
     path = config.PROJECT_ROOT / "static" / "sample_frame.jpg"
     if not path.exists():
         cap = _open_capture()
+        if cap is None:
+            # No video source — return a placeholder frame
+            placeholder = _make_placeholder_frame()
+            ok, buffer = cv2.imencode(".jpg", placeholder)
+            if not ok:
+                raise HTTPException(500, "Could not generate placeholder frame")
+            return Response(content=buffer.tobytes(), media_type="image/jpeg")
         ok, frame = cap.read()
         cap.release()
         if not ok:
@@ -349,6 +412,29 @@ def start_analysis(payload: AnalysisStart):
     _analysis_enabled.set()
     _restart_stream.set()
     return {"status": "started", "camera_id": camera_id, "source": source}
+
+
+@app.post("/api/upload_video")
+def upload_video(file: UploadFile = File(...)):
+    upload_dir = Path(config.PROJECT_ROOT) / "data" / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Save the file temporarily
+    file_path = upload_dir / file.filename
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    
+    # Set the video source to the uploaded file and restart the stream
+    source_path = str(file_path)
+    config._apply_overrides({"video_source": source_path})
+    config.save_runtime_overrides()
+    
+    pipeline.reset()
+    health_monitors.setdefault(config.CAMERA_ID, CameraHealthMonitor(config.CAMERA_ID))
+    _analysis_enabled.set()
+    _restart_stream.set()
+    
+    return {"status": "uploaded", "source": source_path}
 
 
 @app.get("/events")

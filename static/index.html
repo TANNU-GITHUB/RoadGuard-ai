@@ -149,6 +149,14 @@
             <button id="btn-use-webcam" class="btn">Use Webcam (0)</button>
             <button id="btn-apply-source" class="btn btn-primary">Apply Source</button>
           </div>
+          <hr style="margin: 16px 0; border: none; border-top: 1px solid #e5e7eb;" />
+          <label class="field">
+            <span>Or upload a video file for testing</span>
+            <input id="input-video-upload" type="file" accept="video/mp4,video/webm" />
+          </label>
+          <div class="btn-row">
+            <button id="btn-upload-video" class="btn btn-success">Upload & Apply</button>
+          </div>
         </div>
         <div class="card">
           <h2>Detection Settings</h2>
@@ -206,6 +214,6 @@
     </section>
   </main>
 
-  <script src="/static/dashboard.js"></script>
+  <script src="/static/dashboard.js?v=2"></script>
 </body>
 </html>

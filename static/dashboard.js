@@ -123,6 +123,40 @@ document.getElementById("btn-apply-source").addEventListener("click", async () =
   restartStream();
   await loadConfig();
 });
+
+document.getElementById("btn-upload-video").addEventListener("click", async () => {
+  const fileInput = document.getElementById("input-video-upload");
+  if (!fileInput.files.length) {
+    alert("Please select a video file first.");
+    return;
+  }
+  const file = fileInput.files[0];
+  const btn = document.getElementById("btn-upload-video");
+  const originalText = btn.textContent;
+  btn.textContent = "Uploading...";
+  btn.disabled = true;
+
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/api/upload_video", {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) throw new Error(await res.text());
+    
+    await loadConfig();
+    restartStream();
+    // Switch to monitor tab
+    document.querySelector('[data-tab="monitor"]').click();
+  } catch (err) {
+    alert("Upload failed: " + err.message);
+  } finally {
+    btn.textContent = originalText;
+    btn.disabled = false;
+    fileInput.value = "";
+  }
+});
 document.getElementById("input-confidence").addEventListener("input", (e) => {
   document.getElementById("conf-value").textContent = parseFloat(e.target.value).toFixed(2);
 });
